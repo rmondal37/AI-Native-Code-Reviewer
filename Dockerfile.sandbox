@@ -1,0 +1,50 @@
+FROM python:3.12-slim
+
+# Install system-level analysis tools
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    git \
+    curl \
+    wget \
+    unzip \
+    build-essential \
+    default-jdk \
+    && rm -rf /var/lib/apt/lists/*
+
+# --- Python tools ---
+RUN pip install --no-cache-dir \
+    semgrep \
+    bandit \
+    ruff \
+    pylint \
+    pytest \
+    pytest-cov \
+    coverage
+
+# --- cppcheck ---
+RUN apt-get update && apt-get install -y --no-install-recommends cppcheck \
+    && rm -rf /var/lib/apt/lists/*
+
+# --- PMD (Java static analysis) ---
+ENV PMD_VERSION=7.0.0
+RUN curl -sSL "https://github.com/pmd/pmd/releases/download/pmd_releases%2F${PMD_VERSION}/pmd-dist-${PMD_VERSION}-bin.zip" \
+    -o /tmp/pmd.zip \
+    && unzip /tmp/pmd.zip -d /opt \
+    && ln -s /opt/pmd-bin-${PMD_VERSION}/bin/pmd /usr/local/bin/pmd \
+    && rm /tmp/pmd.zip
+
+# --- Dart SDK ---
+ENV DART_VERSION=3.3.0
+RUN curl -sSL "https://storage.googleapis.com/dart-archive/channels/stable/release/${DART_VERSION}/sdk/dartsdk-linux-x64-release.zip" \
+    -o /tmp/dart.zip \
+    && unzip /tmp/dart.zip -d /opt \
+    && ln -s /opt/dart-sdk/bin/dart /usr/local/bin/dart \
+    && rm /tmp/dart.zip
+
+# Non-root user for security
+RUN useradd --create-home --shell /bin/bash sandbox
+USER sandbox
+
+WORKDIR /workspace
+
+# Default: just keep the container alive for exec commands
+CMD ["sleep", "infinity"]

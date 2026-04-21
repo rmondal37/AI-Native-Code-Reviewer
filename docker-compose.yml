@@ -1,0 +1,85 @@
+services:
+  # --- Infrastructure ---
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: reviewer
+      POSTGRES_PASSWORD: reviewer
+      POSTGRES_DB: code_reviewer
+    ports:
+      - "5433:5432"
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U reviewer"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  # --- Application ---
+  webhook:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    command: ["uv", "run", "python", "main.py", "server"]
+    ports:
+      - "8000:8000"
+    env_file: .env
+    environment:
+      REDIS_URL: redis://redis:6379/0
+      DATABASE_URL: postgresql+asyncpg://reviewer:reviewer@postgres:5432/code_reviewer
+    depends_on:
+      redis:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock  # needed to spawn sandbox containers
+
+  worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    command: ["uv", "run", "python", "main.py", "worker"]
+    env_file: .env
+    environment:
+      REDIS_URL: redis://redis:6379/0
+      DATABASE_URL: postgresql+asyncpg://reviewer:reviewer@postgres:5432/code_reviewer
+    depends_on:
+      redis:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - /tmp/code-reviewer-repos:/tmp/repo  # shared clone directory
+    deploy:
+      replicas: 1
+      resources:
+        limits:
+          memory: 2G
+
+  # --- Sandbox image (build only, not a running service) ---
+  sandbox:
+    build:
+      context: .
+      dockerfile: Dockerfile.sandbox
+    image: code-reviewer-sandbox:latest
+    profiles:
+      - build  # only built with: docker compose --profile build build sandbox
+
+volumes:
+  redis_data:
+  pg_data:
